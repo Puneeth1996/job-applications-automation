@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+
+# Environment files
+.env
+.env.local
+.env.production
+
+# Job application logs and data
+logs/
+job_applications_*.xlsx
+job_applications_linkedIn_*.xlsx
+job_applications_naukri_*.xlsx
+*.xlsx
+*.xls
+
+# Contact files
+contacts_*.csv
+contacts.csv
+
+# Logs
+*.log
+*.txt
+!README.txt
+!USER_MANUAL.txt
+
+# Chrome user data
+chrome_user_data/
+chromedriver.exe
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Git
+.gitattributes
