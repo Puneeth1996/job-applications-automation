@@ -63,7 +63,7 @@ class LinkedInAutomator:
         time.sleep(2)
 
     def search_jobs(self, keywords, location):
-        url = f"https://www.linkedin.com/jobs/search/?f_AL=true&f_E=3%2C4%2C5&f_T=25201%2C9%2C25170%2C3172%2C39&f_WT=2%2C3&keywords={keywords}&sortBy=DD"
+        url = f"https://www.linkedin.com/jobs/search/?f_AL=true&f_E=3%2C4%2C5&f_T=25201%2C9%2C25170%2C3172%2C39&f_WT=2%2C3&keywords={keywords}&sortBy=R"
         self.driver.get(url)
         time.sleep(random.randint(2, 5))
 
@@ -107,14 +107,36 @@ class LinkedInAutomator:
                             print("Application may have been submitted automatically.")
                             # Click Done button in confirmation modal
                             self._click_done_button()
+                            
+                            # Auto-proceed after 5 seconds for successful applications
+                            print("Waiting 5 seconds before proceeding to next application...")
+                            print("Type 'stop' and press Enter to end session, or just wait...")
+                            
+                            import msvcrt
+                            start_time = time.time()
+                            user_input = ""
+                            while time.time() - start_time < 5:
+                                if msvcrt.kbhit():
+                                    char = msvcrt.getch().decode('utf-8')
+                                    if char == '\r':  # Enter key
+                                        break
+                                    user_input += char
+                                    print(char, end='', flush=True)
+                                time.sleep(0.1)
+                            
+                            if user_input.lower() == 'stop':
+                                print("\nStopping session as requested...")
+                                self._log_session_summary(total_applied)
+                                return
+                            
+                            print("\nProceeding to next application...")
                         else:
                             print("Please complete the application manually in the modal.")
-                        
-                        input_response = input("Press Enter to continue, or type 'stop' to end session: ")
-                        if input_response.lower() == 'stop':
-                            print("Stopping session as requested...")
-                            self._log_session_summary(total_applied)
-                            return
+                            input_response = input("Press Enter to continue, or type 'stop' to end session: ")
+                            if input_response.lower() == 'stop':
+                                print("Stopping session as requested...")
+                                self._log_session_summary(total_applied)
+                                return
                         
                         total_applied += 1
                         self.ws.append([job_title, self._get_company_name(), self._get_job_description(), "Easy Apply", datetime.now().strftime("%Y-%m-%d %H:%M:%S")])
@@ -238,11 +260,12 @@ class LinkedInAutomator:
             print(f"Could not uncheck Follow checkbox: {e}")
 
     def _click_done_button(self):
-        """Click Done button in confirmation modal after submission."""
+        """Click Done or Dismiss button in confirmation modal after submission."""
         print("Waiting for Done button...")
         for attempt in range(10):  # Wait up to 20 seconds
             time.sleep(random.randint(2, 3))  # Human-like delay between attempts
             try:
+                # Try Done button first
                 done_clicked = self.driver.execute_script("""
                     const buttons = document.querySelectorAll('button');
                     for (let btn of buttons) {
@@ -255,12 +278,30 @@ class LinkedInAutomator:
                 """)
                 if done_clicked:
                     print("Clicked Done button")
-                    time.sleep(random.randint(2, 4))  # Human-like delay after Done
+                    time.sleep(random.randint(2, 4))
                     return True
+                
+                # Try Dismiss button (the X button)
+                dismiss_clicked = self.driver.execute_script("""
+                    const dismissBtn = document.querySelector('button[aria-label="Dismiss"], .artdeco-modal__dismiss');
+                    if (dismissBtn && dismissBtn.offsetParent !== null) {
+                        dismissBtn.click();
+                        return true;
+                    }
+                    return false;
+                """)
+                if dismiss_clicked:
+                    print("Clicked Dismiss button")
+                    time.sleep(random.randint(2, 4))
+                    return True
+                    
             except:
                 continue
-        print("Done button not found or not clickable")
-        return False
+        
+        # Manual fallback
+        print("Done/Dismiss button not found. Please close the modal manually.")
+        input("Press Enter after closing the modal...")
+        return True
 
     def _get_job_description(self):
         selectors = [
@@ -341,4 +382,4 @@ if __name__ == "__main__":
     LOCATION = os.getenv('LINKEDIN_LOCATION')
 
     automator = LinkedInAutomator(EMAIL, PASSWORD)
-    automator.run("reactjs frontend developer", LOCATION, 100, 10)  # Increased limits
+    automator.run("reactjs", LOCATION, 100, 10)  # Increased limits
