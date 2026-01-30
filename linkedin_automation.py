@@ -213,6 +213,7 @@ class LinkedInAutomator:
             # Look for Submit buttons if no Next buttons found
             for btn_info in buttons:
                 if btn_info['enabled'] and any(word in btn_info['text'].lower() for word in ['submit', 'apply']):
+                    print(f"🎯 About to submit - checking for Follow checkbox...")
                     # Uncheck Follow company checkbox before submitting
                     self._uncheck_follow_checkbox()
                     
@@ -236,28 +237,92 @@ class LinkedInAutomator:
         return False
 
     def _uncheck_follow_checkbox(self):
-        """Uncheck Follow company checkbox before submission."""
+        """Uncheck Follow company checkbox before submission with detailed debugging."""
         try:
-            unchecked = self.driver.execute_script("""
+            result = self.driver.execute_script("""
+                console.log('🔍 CHECKBOX DEBUG - Starting search...');
                 const modal = document.querySelector('.artdeco-modal-overlay');
-                if (!modal) return false;
+                if (!modal) {
+                    console.log('❌ No modal found');
+                    return {success: false, reason: 'No modal found'};
+                }
                 
-                const labels = modal.querySelectorAll('label');
-                for (let label of labels) {
-                    if (label.textContent.includes('Follow') && label.textContent.includes('to stay up to date')) {
-                        const checkbox = label.querySelector('input[type="checkbox"]');
-                        if (checkbox && checkbox.checked) {
-                            checkbox.click();
-                            return true;
+                console.log('✅ Modal found');
+                
+                // Debug all checkboxes in modal
+                const allCheckboxes = modal.querySelectorAll('input[type="checkbox"]');
+                console.log(`📋 Found ${allCheckboxes.length} checkboxes in modal:`);
+                
+                allCheckboxes.forEach((cb, i) => {
+                    const parent = cb.parentElement;
+                    const label = cb.closest('label') || parent.querySelector('label');
+                    console.log(`  Checkbox ${i}:`, {
+                        checked: cb.checked,
+                        parentText: parent.textContent.trim(),
+                        labelText: label ? label.textContent.trim() : 'No label',
+                        selector: cb.outerHTML.substring(0, 100)
+                    });
+                });
+                
+                // Debug all labels
+                const allLabels = modal.querySelectorAll('label');
+                console.log(`🏷️ Found ${allLabels.length} labels in modal:`);
+                
+                allLabels.forEach((label, i) => {
+                    const checkbox = label.querySelector('input[type="checkbox"]');
+                    console.log(`  Label ${i}:`, {
+                        text: label.textContent.trim(),
+                        hasCheckbox: !!checkbox,
+                        checkboxChecked: checkbox ? checkbox.checked : 'N/A'
+                    });
+                });
+                
+                // Try to find and uncheck Follow checkbox
+                let unchecked = false;
+                
+                // Method 1: Look for checkboxes with Follow in parent text
+                for (let cb of allCheckboxes) {
+                    const parentText = cb.parentElement.textContent;
+                    if (parentText.includes('Follow') && parentText.includes('to stay up to date')) {
+                        console.log('🎯 Found Follow checkbox via parent text:', parentText.trim());
+                        if (cb.checked) {
+                            cb.click();
+                            console.log('✅ Unchecked Follow checkbox');
+                            unchecked = true;
+                            break;
+                        } else {
+                            console.log('ℹ️ Follow checkbox already unchecked');
                         }
                     }
                 }
-                return false;
+                
+                // Method 2: Look in labels if Method 1 failed
+                if (!unchecked) {
+                    for (let label of allLabels) {
+                        if (label.textContent.includes('Follow') && label.textContent.includes('to stay up to date')) {
+                            const checkbox = label.querySelector('input[type="checkbox"]');
+                            if (checkbox && checkbox.checked) {
+                                console.log('🎯 Found Follow checkbox via label:', label.textContent.trim());
+                                checkbox.click();
+                                console.log('✅ Unchecked Follow checkbox');
+                                unchecked = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                
+                return {success: unchecked, reason: unchecked ? 'Unchecked' : 'No Follow checkbox found or already unchecked'};
             """)
-            if unchecked:
-                print("Unchecked Follow company checkbox")
+            
+            print(f"🔍 Checkbox debug result: {result['reason']}")
+            if result['success']:
+                print("✅ Successfully unchecked Follow company checkbox")
+            else:
+                print("ℹ️ No Follow checkbox to uncheck")
+                
         except Exception as e:
-            print(f"Could not uncheck Follow checkbox: {e}")
+            print(f"❌ Could not uncheck Follow checkbox: {e}")
 
     def _click_done_button(self):
         """Click Done or Dismiss button in confirmation modal after submission."""
