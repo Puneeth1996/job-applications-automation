@@ -15,6 +15,7 @@ ENV/
 
 # Job application logs and data
 logs/
+vedio upload/
 job_applications_*.xlsx
 job_applications_linkedIn_*.xlsx
 job_applications_naukri_*.xlsx
