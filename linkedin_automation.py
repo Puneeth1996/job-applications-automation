@@ -46,21 +46,123 @@ class LinkedInAutomator:
         
         print(f"Created new Excel file: {self.excel_file}")
 
+    def _pause_on_error(self, message, pause_seconds=300):
+        """Pause execution so the browser stays open for manual inspection."""
+        print(f"\n{'='*60}")
+        print(f"❌ ERROR: {message}")
+        print(f"Browser will stay open for {pause_seconds // 60} minutes for inspection.")
+        print(f"Press Enter at any time to continue/skip, or wait out the timer.")
+        print(f"{'='*60}")
+        import msvcrt
+        start = time.time()
+        while time.time() - start < pause_seconds:
+            if msvcrt.kbhit():
+                msvcrt.getch()
+                print("Continuing...")
+                return
+            time.sleep(1)
+
     def login(self):
-        self.driver.get("https://www.linkedin.com/login")
-        time.sleep(2)
-        
-        email_field = self.driver.find_element(By.ID, "username")
-        email_field.send_keys(self.email)
-        
-        password_field = self.driver.find_element(By.ID, "password")
-        password_field.send_keys(self.password)
-        
-        self.driver.find_element(By.XPATH, "//button[@type='submit']").click()
-        
-        print("Please complete any security checks manually (CAPTCHA, 2FA, etc.)")
-        input("Press Enter once you're logged in and on the LinkedIn homepage...")
-        time.sleep(2)
+        try:
+            self.driver.get("https://www.linkedin.com/login")
+            
+            # Wait for document.readyState to be complete first
+            WebDriverWait(self.driver, 30).until(
+                lambda d: d.execute_script("return document.readyState") == "complete"
+            )
+            time.sleep(random.randint(2, 3))
+            
+            # Dump all inputs on the page for diagnostics
+            inputs_info = self.driver.execute_script("""
+                const inputs = document.querySelectorAll('input');
+                return Array.from(inputs).map(inp => ({
+                    type: inp.type,
+                    id: inp.id,
+                    name: inp.name,
+                    autocomplete: inp.autocomplete,
+                    placeholder: inp.placeholder,
+                    visible: inp.offsetParent !== null,
+                    outerHTML: inp.outerHTML.substring(0, 200)
+                }));
+            """)
+            print(f"\n🔍 Found {len(inputs_info)} input(s) on login page:")
+            for i, inp in enumerate(inputs_info):
+                print(f"  [{i}] type={inp['type']} | id={inp['id']} | name={inp['name']} | autocomplete={inp['autocomplete']} | visible={inp['visible']}")
+                print(f"       HTML: {inp['outerHTML']}")
+            print()
+
+            # Use JS to find the VISIBLE email and password fields
+            # LinkedIn renders duplicate hidden+visible inputs, we need offsetParent !== null
+            email_id = self.driver.execute_script("""
+                const inputs = document.querySelectorAll('input[type="email"], input[autocomplete*="username"]');
+                for (let inp of inputs) {
+                    if (inp.offsetParent !== null) return inp.id;
+                }
+                return null;
+            """)
+            print(f"Visible email input id: {email_id}")
+
+            if not email_id:
+                self._pause_on_error("Could not locate visible email/username field. Inspect the browser.")
+                raise Exception("Could not locate email/username field on LinkedIn login page")
+
+            email_field = WebDriverWait(self.driver, 8).until(
+                EC.element_to_be_clickable((By.ID, email_id))
+            )
+            email_field.click()
+            time.sleep(random.randint(0, 1))
+            email_field.clear()
+            email_field.send_keys(self.email)
+            time.sleep(random.randint(0, 1))
+            print("Typed email")
+
+            password_id = self.driver.execute_script("""
+                const inputs = document.querySelectorAll('input[type="password"]');
+                for (let inp of inputs) {
+                    if (inp.offsetParent !== null) return inp.id;
+                }
+                return null;
+            """)
+            print(f"Visible password input id: {password_id}")
+
+            if not password_id:
+                self._pause_on_error("Could not locate visible password field. Inspect the browser.")
+                raise Exception("Could not locate password field on LinkedIn login page")
+
+            password_field = WebDriverWait(self.driver, 8).until(
+                EC.element_to_be_clickable((By.ID, password_id))
+            )
+            password_field.click()
+            time.sleep(random.randint(0, 1))
+            password_field.clear()
+            password_field.send_keys(self.password)
+            time.sleep(random.randint(0, 1))
+            print("Typed password")
+
+            # Click submit - use JS since button text is inside nested spans
+            submit_clicked = self.driver.execute_script("""
+                const buttons = document.querySelectorAll('button');
+                for (let btn of buttons) {
+                    const text = btn.innerText.trim().toLowerCase();
+                    if ((text === 'sign in' || text === 'log in') && btn.offsetParent !== null) {
+                        btn.click();
+                        return true;
+                    }
+                }
+                return false;
+            """)
+            if submit_clicked:
+                print("Clicked sign-in button")
+            else:
+                self._pause_on_error("Could not find the Sign In button. Try clicking it manually in the browser.")
+            
+            print("Please complete any security checks manually (CAPTCHA, 2FA, etc.)")
+            input("Press Enter once you're logged in and on the LinkedIn homepage...")
+            time.sleep(2)
+
+        except Exception as e:
+            self._pause_on_error(f"Login failed: {e}")
+            raise
 
     def search_jobs(self, keywords, location):
         url = f"https://www.linkedin.com/jobs/search/?f_AL=true&f_E=3%2C4%2C5&f_T=25201%2C9%2C25170%2C3172%2C39&f_WT=2%2C3&keywords={keywords}&sortBy=R"
@@ -84,12 +186,43 @@ class LinkedInAutomator:
                     
                     job.click()
                     time.sleep(random.randint(3, 6))  # Human-like delay after clicking job
-                    easy_apply_button = self.driver.find_element(By.CLASS_NAME, "jobs-apply-button")
-                    if "Easy Apply" in easy_apply_button.text:
-                        time.sleep(random.randint(1, 3))  # Brief pause before clicking Easy Apply
-                        easy_apply_button.click()
+
+                    # Wait for Easy Apply / Apply button to appear in the job detail panel
+                    # LinkedIn uses class 'jobs-apply-button' — find the large visible one (artdeco-button--3)
+                    easy_apply_btn = None
+                    for _ in range(5):
+                        easy_apply_btn = self.driver.execute_script("""
+                            const btns = document.querySelectorAll('button.jobs-apply-button');
+                            for (let btn of btns) {
+                                // Prefer the larger primary button (--3 size) with visible text
+                                if (btn.offsetParent !== null && btn.innerText.trim() !== '') {
+                                    return btn;
+                                }
+                            }
+                            // Fallback: any visible jobs-apply-button
+                            for (let btn of btns) {
+                                if (btn.offsetParent !== null) return btn;
+                            }
+                            return null;
+                        """)
+                        if easy_apply_btn:
+                            break
+                        time.sleep(1)
+
+                    if easy_apply_btn:
+                        btn_text = self.driver.execute_script("return arguments[0].innerText", easy_apply_btn).strip()
+                        btn_aria = self.driver.execute_script("return arguments[0].getAttribute('aria-label')", easy_apply_btn) or ''
+                        print(f"Found apply button: text='{btn_text}' aria='{btn_aria}'")
+
+                        # Skip if it's an external apply (not Easy Apply / LinkedIn Apply)
+                        if 'linkedin apply' not in btn_aria.lower() and 'easy apply' not in btn_aria.lower() and 'easy apply' not in btn_text.lower():
+                            print(f"Skipping — not an Easy Apply job (aria: {btn_aria})")
+                            continue
+
+                        time.sleep(random.randint(1, 3))
+                        self.driver.execute_script("arguments[0].click()", easy_apply_btn)
                         time.sleep(random.randint(2, 4))  # Wait for modal to load
-                        
+
                         # Check for daily limit message
                         if self._check_daily_limit():
                             print("\nDaily application limit reached. Ending session.")
